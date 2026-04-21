@@ -1,4 +1,4 @@
-Converts audio, video, and photos to the most compressed, lossless formats for the web.
+Converts audio, video, and photos to the most compressed, lossless formats for the web (ffmpeg + electron).
 * images to .avif
 * videos to mp4 h265
 * music to webm (Opus)
