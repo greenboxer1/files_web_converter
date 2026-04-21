@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Media Optimizer</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background-color: #1e1e1e;
+      color: #ffffff;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      box-sizing: border-box;
+    }
+    #dropzone {
+      border: 2px dashed #555;
+      border-radius: 8px;
+      flex-grow: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      transition: background-color 0.2s, border-color 0.2s;
+    }
+    #dropzone.dragover {
+      background-color: #2a2a2a;
+      border-color: #4CAF50;
+    }
+    #file-list {
+      margin-top: 20px;
+      max-height: 150px;
+      overflow-y: auto;
+      font-size: 14px;
+      color: #aaa;
+    }
+    button {
+      margin-top: 20px;
+      padding: 12px;
+      font-size: 16px;
+      background-color: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    button:disabled {
+      background-color: #555;
+      cursor: not-allowed;
+    }
+    #log {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #4CAF50;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="dropzone">
+    <h3>Перетяните файлы сюда</h3>
+    <p>Изображения -> AVIF | Видео -> MP4 (H.265) | Аудио -> WEBM (Opus)</p>
+  </div>
+
+  <div id="file-list"></div>
+  <div id="log"></div>
+
+  <button id="export-btn" disabled>Экспорт в оптимизированный формат</button>
+
+  <script>
+    // Импортируем ipcRenderer и webUtils
+    const { ipcRenderer, webUtils } = require('electron');
+
+    const dropzone = document.getElementById('dropzone');
+    const fileList = document.getElementById('file-list');
+    const exportBtn = document.getElementById('export-btn');
+    const log = document.getElementById('log');
+
+    let pendingFiles = [];
+
+    // Стандартные настройки Drag-and-Drop
+    window.addEventListener('dragover', e => e.preventDefault(), false);
+    window.addEventListener('drop', e => e.preventDefault(), false);
+
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+
+    dropzone.addEventListener('dragleave', () => {
+      dropzone.classList.remove('dragover');
+    });
+
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+
+      const files = Array.from(e.dataTransfer.files);
+      
+      files.forEach(file => {
+        // КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: используем webUtils для получения пути в Electron
+        const filePath = webUtils.getPathForFile(file);
+        
+        if (filePath) {
+          if (!pendingFiles.find(f => f.path === filePath)) {
+            pendingFiles.push({
+              name: file.name,
+              path: filePath,
+              type: file.type || getMimeFromExt(file.name)
+            });
+          }
+        }
+      });
+
+      updateUI();
+    });
+
+    function getMimeFromExt(filename) {
+      const ext = filename.split('.').pop().toLowerCase();
+      const map = {
+        'jpg': 'image/', 'jpeg': 'image/', 'png': 'image/', 'webp': 'image/', 'avif': 'image/',
+        'mp4': 'video/', 'mkv': 'video/', 'mov': 'video/', 'avi': 'video/',
+        'mp3': 'audio/', 'wav': 'audio/', 'flac': 'audio/', 'ogg': 'audio/', 'webm': 'audio/'
+      };
+      return map[ext] || 'unknown/';
+    }
+
+    function updateUI() {
+      fileList.innerHTML = pendingFiles.map(f => `<div>📄 ${f.name}</div>`).join('');
+      exportBtn.disabled = pendingFiles.length === 0;
+    }
+
+    exportBtn.addEventListener('click', async () => {
+      exportBtn.disabled = true;
+      log.innerText = '⏳ Запуск процесса...';
+      
+      try {
+        const response = await ipcRenderer.invoke('process-files', pendingFiles);
+        if (response.status === 'done') {
+          log.innerText = '✅ Готово! Файлы оптимизированы.';
+          pendingFiles = [];
+          updateUI();
+        } else {
+          log.innerText = 'Экспорт отменен.';
+        }
+      } catch (err) {
+        log.innerText = '❌ Ошибка: ' + err.message;
+        console.error(err);
+      } finally {
+        exportBtn.disabled = false;
+      }
+    });
+
+    ipcRenderer.on('progress', (event, message) => {
+      log.innerText = message;
+    });
+  </script>
+</body>
+</html>
